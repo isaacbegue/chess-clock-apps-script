@@ -1,0 +1,824 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>Reloj de Ajedrez</title>
+  <style>
+    :root {
+      --bg-app: #0f1115;
+      --bg-idle: #1b1f27;
+      --bg-active: #16a34a;
+      --bg-active-low: #d97706;
+      --bg-flagged: #dc2626;
+      --bg-bar: #14171d;
+      --bg-modal: #1c212b;
+      --bg-input: #11141a;
+      --border: #2c3340;
+      --text-primary: #f8fafc;
+      --text-secondary: #94a3b8;
+      --text-on-active: #ffffff;
+      --accent: #22c55e;
+      --radius: 18px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      height: 100%;
+      width: 100%;
+      overflow: hidden;
+      background-color: var(--bg-app);
+      color: var(--text-primary);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      touch-action: manipulation;
+    }
+
+    .app {
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      width: 100%;
+      padding: env(safe-area-inset-top, 8px) 10px env(safe-area-inset-bottom, 8px);
+      gap: 10px;
+    }
+
+    /* Botones de jugador */
+    .player-pad {
+      flex: 1;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background-color: var(--bg-idle);
+      border: 2px solid var(--border);
+      border-radius: var(--radius);
+      color: var(--text-primary);
+      cursor: pointer;
+      transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.08s ease;
+      outline: none;
+      width: 100%;
+      overflow: hidden;
+    }
+
+    .player-pad:active {
+      transform: scale(0.99);
+    }
+
+    .player-pad.rotated {
+      transform: rotate(180deg);
+    }
+
+    .player-pad.rotated:active {
+      transform: rotate(180deg) scale(0.99);
+    }
+
+    .player-pad.active {
+      background-color: var(--bg-active);
+      border-color: #4ade80;
+      color: var(--text-on-active);
+      box-shadow: 0 0 28px rgba(34, 197, 94, 0.28);
+    }
+
+    .player-pad.active.low-time {
+      background-color: var(--bg-active-low);
+      border-color: #fbbf24;
+      box-shadow: 0 0 28px rgba(217, 119, 6, 0.35);
+    }
+
+    .player-pad.flagged {
+      background-color: var(--bg-flagged);
+      border-color: #f87171;
+      color: #ffffff;
+      box-shadow: 0 0 28px rgba(220, 38, 38, 0.45);
+    }
+
+    .player-pad.inactive-dim {
+      opacity: 0.72;
+    }
+
+    .player-header {
+      position: absolute;
+      top: 16px;
+      left: 20px;
+      right: 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.9rem;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      opacity: 0.85;
+    }
+
+    .time-display {
+      font-size: clamp(3.6rem, 16vw, 6.5rem);
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.02em;
+      line-height: 1;
+    }
+
+    .tenths {
+      font-size: 0.55em;
+      opacity: 0.9;
+    }
+
+    .status-hint {
+      position: absolute;
+      bottom: 16px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      opacity: 0.75;
+    }
+
+    /* Barra central de controles */
+    .control-bar {
+      height: 62px;
+      min-height: 62px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background-color: var(--bg-bar);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 0 10px;
+      gap: 8px;
+    }
+
+    .ctrl-btn {
+      flex: 1;
+      height: 44px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      background: #222733;
+      color: var(--text-primary);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 0.15s ease, transform 0.08s ease;
+    }
+
+    .ctrl-btn:active {
+      transform: scale(0.95);
+      background: #2d3444;
+    }
+
+    .ctrl-btn.paused-state {
+      background: #2563eb;
+      border-color: #60a5fa;
+    }
+
+    .ctrl-btn svg {
+      width: 20px;
+      height: 20px;
+      fill: currentColor;
+    }
+
+    .preset-badge {
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--text-secondary);
+      padding: 4px 8px;
+      background: #1b202b;
+      border-radius: 8px;
+      white-space: nowrap;
+    }
+
+    /* Modal de configuración */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.75);
+      backdrop-filter: blur(4px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 100;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal {
+      width: 100%;
+      max-width: 420px;
+      max-height: 90dvh;
+      overflow-y: auto;
+      background: var(--bg-modal);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .modal-title {
+      font-size: 1.2rem;
+      font-weight: 700;
+    }
+
+    .close-btn {
+      background: #2a3140;
+      border: none;
+      color: var(--text-primary);
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      font-size: 1.2rem;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .section-label {
+      font-size: 0.78rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-secondary);
+      margin-bottom: 8px;
+    }
+
+    .presets-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    .preset-btn {
+      padding: 10px 6px;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      color: var(--text-primary);
+      font-size: 0.9rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+    }
+
+    .preset-btn span {
+      font-size: 0.7rem;
+      font-weight: 500;
+      color: var(--text-secondary);
+    }
+
+    .preset-btn.selected {
+      border-color: var(--accent);
+      background: rgba(34, 197, 94, 0.14);
+      color: #86efac;
+    }
+
+    .custom-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 8px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .field label {
+      font-size: 0.75rem;
+      color: var(--text-secondary);
+    }
+
+    .field input {
+      width: 100%;
+      padding: 10px;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      color: var(--text-primary);
+      font-size: 1rem;
+      font-weight: 700;
+      text-align: center;
+    }
+
+    .toggle-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 12px;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      font-size: 0.9rem;
+    }
+
+    .toggle-row input[type="checkbox"] {
+      width: 20px;
+      height: 20px;
+      accent-color: var(--accent);
+    }
+
+    .save-btn {
+      width: 100%;
+      padding: 14px;
+      background: var(--accent);
+      color: #052e16;
+      border: none;
+      border-radius: 12px;
+      font-size: 1rem;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .save-btn:active {
+      opacity: 0.9;
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <!-- Jugador 1 (Arriba) -->
+    <button id="pad-1" class="player-pad rotated" type="button" aria-label="Reloj Jugador 1">
+      <div class="player-header">
+        <span>Jugador 1</span>
+        <span id="moves-1">Movs: 0</span>
+      </div>
+      <div id="time-1" class="time-display">05:00</div>
+      <div id="hint-1" class="status-hint">Toca para iniciar</div>
+    </button>
+
+    <!-- Barra central de controles y configuración -->
+    <section class="control-bar" aria-label="Controles del reloj">
+      <button id="btn-pause" class="ctrl-btn" type="button" title="Pausar o reanudar" aria-label="Pausar o reanudar">
+        <svg id="icon-pause" viewBox="0 0 24 24"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>
+        <svg id="icon-play" viewBox="0 0 24 24" style="display:none"><path d="M8 5v14l11-7z"/></svg>
+      </button>
+
+      <button id="btn-reset" class="ctrl-btn" type="button" title="Reiniciar reloj" aria-label="Reiniciar reloj">
+        <svg viewBox="0 0 24 24"><path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+      </button>
+
+      <div id="preset-badge" class="preset-badge">5 + 0</div>
+
+      <button id="btn-sound" class="ctrl-btn" type="button" title="Sonido" aria-label="Alternar sonido">
+        <svg id="icon-sound-on" viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0014 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>
+        <svg id="icon-sound-off" viewBox="0 0 24 24" style="display:none"><path d="M16.5 12A4.5 4.5 0 0014 7.97v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.796 8.796 0 0021 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06a8.99 8.99 0 003.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/></svg>
+      </button>
+
+      <button id="btn-settings" class="ctrl-btn" type="button" title="Configuración" aria-label="Abrir configuración">
+        <svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 00.12-.61l-1.92-3.32a.488.488 0 00-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 00-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1112 8.4a3.6 3.6 0 010 7.2z"/></svg>
+      </button>
+    </section>
+
+    <!-- Jugador 2 (Abajo) -->
+    <button id="pad-2" class="player-pad" type="button" aria-label="Reloj Jugador 2">
+      <div class="player-header">
+        <span>Jugador 2</span>
+        <span id="moves-2">Movs: 0</span>
+      </div>
+      <div id="time-2" class="time-display">05:00</div>
+      <div id="hint-2" class="status-hint">Toca para iniciar</div>
+    </button>
+  </main>
+
+  <!-- Modal de configuración -->
+  <div id="settings-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 id="modal-title" class="modal-title">Configuración</h2>
+        <button id="btn-close-modal" class="close-btn" type="button" aria-label="Cerrar">&times;</button>
+      </div>
+
+      <div>
+        <div class="section-label">Ritmos rápidos</div>
+        <div class="presets-grid" id="presets-grid"></div>
+      </div>
+
+      <div>
+        <div class="section-label">Tiempo personalizado</div>
+        <div class="custom-row">
+          <div class="field">
+            <label for="input-min">Minutos</label>
+            <input id="input-min" type="number" min="0" max="180" value="5">
+          </div>
+          <div class="field">
+            <label for="input-sec">Segundos</label>
+            <input id="input-sec" type="number" min="0" max="59" value="0">
+          </div>
+          <div class="field">
+            <label for="input-inc">Inc. (seg)</label>
+            <input id="input-inc" type="number" min="0" max="60" value="0">
+          </div>
+        </div>
+      </div>
+
+      <div class="toggle-list">
+        <label class="toggle-row">
+          <span>Rotar jugador superior 180°</span>
+          <input id="chk-rotate" type="checkbox" checked>
+        </label>
+        <label class="toggle-row">
+          <span>Vibración al pulsar</span>
+          <input id="chk-vibrate" type="checkbox" checked>
+        </label>
+      </div>
+
+      <button id="btn-apply" class="save-btn" type="button">Aplicar y reiniciar</button>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const PRESETS = [
+        { label: '1 + 0', name: 'Bullet', min: 1, sec: 0, inc: 0 },
+        { label: '2 + 1', name: 'Bullet', min: 2, sec: 0, inc: 1 },
+        { label: '3 + 0', name: 'Blitz', min: 3, sec: 0, inc: 0 },
+        { label: '3 + 2', name: 'Blitz', min: 3, sec: 0, inc: 2 },
+        { label: '5 + 0', name: 'Blitz', min: 5, sec: 0, inc: 0 },
+        { label: '5 + 3', name: 'Blitz', min: 5, sec: 0, inc: 3 },
+        { label: '10 + 0', name: 'Rápida', min: 10, sec: 0, inc: 0 },
+        { label: '10 + 5', name: 'Rápida', min: 10, sec: 0, inc: 5 },
+        { label: '15 + 10', name: 'Rápida', min: 15, sec: 0, inc: 10 }
+      ];
+
+      const STORAGE_KEY = 'chess_clock_config_v1';
+
+      let config = {
+        minutes: 5,
+        seconds: 0,
+        increment: 0,
+        rotateTop: true,
+        sound: true,
+        vibrate: true
+      };
+
+      try {
+        const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+        if (saved && typeof saved === 'object') {
+          config = Object.assign(config, saved);
+        }
+      } catch (_) {}
+
+      const state = {
+        times: [0, 0], // ms para jugador 1 y jugador 2
+        moves: [0, 0],
+        activePlayer: null, // 0 o 1
+        paused: false,
+        flaggedPlayer: null,
+        lastTick: null,
+        rafId: null
+      };
+
+      // Elementos del DOM
+      const pads = [document.getElementById('pad-1'), document.getElementById('pad-2')];
+      const timeEls = [document.getElementById('time-1'), document.getElementById('time-2')];
+      const moveEls = [document.getElementById('moves-1'), document.getElementById('moves-2')];
+      const hintEls = [document.getElementById('hint-1'), document.getElementById('hint-2')];
+
+      const btnPause = document.getElementById('btn-pause');
+      const iconPause = document.getElementById('icon-pause');
+      const iconPlay = document.getElementById('icon-play');
+      const btnReset = document.getElementById('btn-reset');
+      const btnSound = document.getElementById('btn-sound');
+      const iconSoundOn = document.getElementById('icon-sound-on');
+      const iconSoundOff = document.getElementById('icon-sound-off');
+      const btnSettings = document.getElementById('btn-settings');
+      const presetBadge = document.getElementById('preset-badge');
+
+      const modal = document.getElementById('settings-modal');
+      const btnCloseModal = document.getElementById('btn-close-modal');
+      const presetsGrid = document.getElementById('presets-grid');
+      const inputMin = document.getElementById('input-min');
+      const inputSec = document.getElementById('input-sec');
+      const inputInc = document.getElementById('input-inc');
+      const chkRotate = document.getElementById('chk-rotate');
+      const chkVibrate = document.getElementById('chk-vibrate');
+      const btnApply = document.getElementById('btn-apply');
+
+      // Audio sintetizado con Web Audio API (sin archivos externos)
+      let audioCtx = null;
+      function playTone(freq, durationMs, type) {
+        if (!config.sound) return;
+        try {
+          if (!audioCtx) {
+            const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+            if (!AudioContextClass) return;
+            audioCtx = new AudioContextClass();
+          }
+          if (audioCtx.state === 'suspended') {
+            audioCtx.resume();
+          }
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = type || 'sine';
+          osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+          gain.gain.setValueAtTime(0.14, audioCtx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + durationMs / 1000);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start();
+          osc.stop(audioCtx.currentTime + durationMs / 1000);
+        } catch (_) {}
+      }
+
+      function vibrate(ms) {
+        if (config.vibrate && navigator.vibrate) {
+          navigator.vibrate(ms);
+        }
+      }
+
+      function saveConfig() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
+        } catch (_) {}
+      }
+
+      function formatTime(ms) {
+        const clamped = Math.max(0, ms);
+        const totalSeconds = Math.floor(clamped / 1000);
+        const hours = Math.floor(totalSeconds / 3600);
+        const minutes = Math.floor((totalSeconds % 3600) / 60);
+        const seconds = totalSeconds % 60;
+
+        if (clamped < 20000 && clamped > 0) {
+          const tenths = Math.floor((clamped % 1000) / 100);
+          const secStr = String(seconds).padStart(2, '0');
+          return `0:${secStr}<span class="tenths">.${tenths}</span>`;
+        }
+
+        if (hours > 0) {
+          return `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+        }
+        return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+      }
+
+      function updateBadge() {
+        const base = config.seconds > 0
+          ? `${config.minutes}:${String(config.seconds).padStart(2, '0')}`
+          : `${config.minutes}`;
+        presetBadge.textContent = `${base} + ${config.increment}`;
+      }
+
+      function updateSoundIcon() {
+        iconSoundOn.style.display = config.sound ? 'block' : 'none';
+        iconSoundOff.style.display = config.sound ? 'none' : 'block';
+      }
+
+      function render() {
+        pads[0].classList.toggle('rotated', config.rotateTop);
+
+        for (let i = 0; i < 2; i++) {
+          timeEls[i].innerHTML = formatTime(state.times[i]);
+          moveEls[i].textContent = `Movs: ${state.moves[i]}`;
+
+          const isFlagged = state.flaggedPlayer === i;
+          const isActive = state.activePlayer === i && !state.paused && state.flaggedPlayer === null;
+          const isLow = state.times[i] < 20000 && state.times[i] > 0;
+
+          pads[i].classList.toggle('active', isActive);
+          pads[i].classList.toggle('low-time', isActive && isLow);
+          pads[i].classList.toggle('flagged', isFlagged);
+          pads[i].classList.toggle(
+            'inactive-dim',
+            state.activePlayer !== null && state.activePlayer !== i && state.flaggedPlayer === null
+          );
+
+          if (isFlagged) {
+            hintEls[i].textContent = '¡Tiempo agotado!';
+          } else if (state.activePlayer === null) {
+            hintEls[i].textContent = 'Toca para iniciar';
+          } else if (state.paused) {
+            hintEls[i].textContent = 'En pausa';
+          } else if (isActive) {
+            hintEls[i].textContent = 'Tu turno — toca al mover';
+          } else {
+            hintEls[i].textContent = 'Esperando';
+          }
+        }
+
+        const showPlay = state.paused || state.activePlayer === null;
+        iconPause.style.display = showPlay ? 'none' : 'block';
+        iconPlay.style.display = showPlay ? 'block' : 'none';
+        btnPause.classList.toggle('paused-state', state.paused && state.activePlayer !== null);
+      }
+
+      function stopLoop() {
+        if (state.rafId !== null) {
+          cancelAnimationFrame(state.rafId);
+          state.rafId = null;
+        }
+        state.lastTick = null;
+      }
+
+      function tick(now) {
+        if (state.activePlayer === null || state.paused || state.flaggedPlayer !== null) {
+          stopLoop();
+          return;
+        }
+
+        if (state.lastTick !== null) {
+          const delta = now - state.lastTick;
+          const p = state.activePlayer;
+          state.times[p] -= delta;
+
+          if (state.times[p] <= 0) {
+            state.times[p] = 0;
+            state.flaggedPlayer = p;
+            stopLoop();
+            playTone(220, 450, 'sawtooth');
+            vibrate([120, 60, 120]);
+            render();
+            return;
+          }
+        }
+
+        state.lastTick = now;
+        render();
+        state.rafId = requestAnimationFrame(tick);
+      }
+
+      function startLoop() {
+        stopLoop();
+        state.lastTick = performance.now();
+        state.rafId = requestAnimationFrame(tick);
+      }
+
+      function resetGame() {
+        stopLoop();
+        const initialMs = Math.max(1000, (config.minutes * 60 + config.seconds) * 1000);
+        state.times = [initialMs, initialMs];
+        state.moves = [0, 0];
+        state.activePlayer = null;
+        state.paused = false;
+        state.flaggedPlayer = null;
+        updateBadge();
+        updateSoundIcon();
+        render();
+      }
+
+      function handlePadPress(playerIndex) {
+        if (state.flaggedPlayer !== null) return;
+
+        // Si el juego no ha empezado, pulsar un jugador inicia el reloj del rival
+        if (state.activePlayer === null) {
+          state.activePlayer = playerIndex === 0 ? 1 : 0;
+          state.paused = false;
+          playTone(540, 45, 'triangle');
+          vibrate(20);
+          render();
+          startLoop();
+          return;
+        }
+
+        // Si está pausado, no cambiar turno al tocar los pads
+        if (state.paused) return;
+
+        // Solo el jugador con turno activo puede pasar el turno
+        if (state.activePlayer === playerIndex) {
+          state.times[playerIndex] += config.increment * 1000;
+          state.moves[playerIndex] += 1;
+          state.activePlayer = playerIndex === 0 ? 1 : 0;
+          state.lastTick = performance.now();
+          playTone(playerIndex === 0 ? 520 : 620, 40, 'triangle');
+          vibrate(18);
+          render();
+        }
+      }
+
+      // Eventos táctiles con pointerdown para respuesta instantánea en celular
+      pads[0].addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        handlePadPress(0);
+      });
+
+      pads[1].addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        handlePadPress(1);
+      });
+
+      btnPause.addEventListener('click', () => {
+        if (state.activePlayer === null || state.flaggedPlayer !== null) return;
+        state.paused = !state.paused;
+        if (state.paused) {
+          stopLoop();
+        } else {
+          startLoop();
+        }
+        render();
+      });
+
+      btnReset.addEventListener('click', () => {
+        resetGame();
+      });
+
+      btnSound.addEventListener('click', () => {
+        config.sound = !config.sound;
+        saveConfig();
+        updateSoundIcon();
+        if (config.sound) playTone(660, 40, 'sine');
+      });
+
+      // Modal de configuración
+      function renderPresets() {
+        presetsGrid.innerHTML = '';
+        PRESETS.forEach((p) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'preset-btn';
+          const isSelected =
+            Number(inputMin.value) === p.min &&
+            Number(inputSec.value) === p.sec &&
+            Number(inputInc.value) === p.inc;
+          if (isSelected) btn.classList.add('selected');
+          btn.innerHTML = `${p.label}<span>${p.name}</span>`;
+          btn.addEventListener('click', () => {
+            inputMin.value = p.min;
+            inputSec.value = p.sec;
+            inputInc.value = p.inc;
+            renderPresets();
+          });
+          presetsGrid.appendChild(btn);
+        });
+      }
+
+      function openModal() {
+        if (state.activePlayer !== null && !state.paused && state.flaggedPlayer === null) {
+          state.paused = true;
+          stopLoop();
+          render();
+        }
+        inputMin.value = config.minutes;
+        inputSec.value = config.seconds;
+        inputInc.value = config.increment;
+        chkRotate.checked = config.rotateTop;
+        chkVibrate.checked = config.vibrate;
+        renderPresets();
+        modal.classList.add('open');
+      }
+
+      function closeModal() {
+        modal.classList.remove('open');
+      }
+
+      btnSettings.addEventListener('click', openModal);
+      btnCloseModal.addEventListener('click', closeModal);
+      modal.addEventListener('click', (e) => {
+        if (e.target === modal) closeModal();
+      });
+
+      [inputMin, inputSec, inputInc].forEach((el) => {
+        el.addEventListener('input', renderPresets);
+      });
+
+      btnApply.addEventListener('click', () => {
+        const min = Math.max(0, Math.min(180, parseInt(inputMin.value, 10) || 0));
+        const sec = Math.max(0, Math.min(59, parseInt(inputSec.value, 10) || 0));
+        const inc = Math.max(0, Math.min(60, parseInt(inputInc.value, 10) || 0));
+
+        config.minutes = min === 0 && sec === 0 ? 1 : min;
+        config.seconds = sec;
+        config.increment = inc;
+        config.rotateTop = chkRotate.checked;
+        config.vibrate = chkVibrate.checked;
+        saveConfig();
+        closeModal();
+        resetGame();
+      });
+
+      resetGame();
+    })();
+  </script>
+</body>
+</html>
