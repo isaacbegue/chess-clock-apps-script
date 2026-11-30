@@ -1,5 +1,9 @@
 # Reloj de Ajedrez (Google Apps Script)
 
+<p align="center">
+  <img src="assets/icon.png" alt="Icono Reloj de Ajedrez" width="128" height="128">
+</p>
+
 Aplicación web móvil de temporizador de turnos de ajedrez construida con **Google Apps Script** y gestionada con **clasp**.
 
 ## Características
