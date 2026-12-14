@@ -368,6 +368,34 @@
     .save-btn:active {
       opacity: 0.9;
     }
+
+    .player-sub-label {
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: #cbd5e1;
+      margin: 8px 0 6px;
+    }
+
+    .sound-test-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .test-btn {
+      padding: 10px 8px;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      color: var(--text-primary);
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .test-btn:active {
+      background: #222733;
+    }
   </style>
 </head>
 <body>
@@ -431,6 +459,11 @@
 
       <div>
         <div class="section-label">Tiempo personalizado</div>
+        <label class="toggle-row" style="margin-bottom: 10px;">
+          <span>Tiempo distinto por jugador</span>
+          <input id="chk-asymmetric" type="checkbox">
+        </label>
+        <div id="p1-time-label" class="player-sub-label" style="display:none;">Jugador 1 (Arriba)</div>
         <div class="custom-row">
           <div class="field">
             <label for="input-min">Minutos</label>
@@ -444,6 +477,31 @@
             <label for="input-inc">Inc. (seg)</label>
             <input id="input-inc" type="number" min="0" max="60" value="0">
           </div>
+        </div>
+        <div id="p2-custom-block" style="display:none;">
+          <div class="player-sub-label">Jugador 2 (Abajo)</div>
+          <div class="custom-row">
+            <div class="field">
+              <label for="input-min-2">Minutos</label>
+              <input id="input-min-2" type="number" min="0" max="180" value="5">
+            </div>
+            <div class="field">
+              <label for="input-sec-2">Segundos</label>
+              <input id="input-sec-2" type="number" min="0" max="59" value="0">
+            </div>
+            <div class="field">
+              <label for="input-inc-2">Inc. (seg)</label>
+              <input id="input-inc-2" type="number" min="0" max="60" value="0">
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div class="section-label">Alarmas al llegar a cero</div>
+        <div class="sound-test-row">
+          <button id="btn-test-p1" class="test-btn" type="button">🔊 Probar Jugador 1</button>
+          <button id="btn-test-p2" class="test-btn" type="button">🔊 Probar Jugador 2</button>
         </div>
       </div>
 
@@ -482,6 +540,10 @@
         minutes: 5,
         seconds: 0,
         increment: 0,
+        asymmetric: false,
+        p2Minutes: 5,
+        p2Seconds: 0,
+        p2Increment: 0,
         rotateTop: true,
         sound: true,
         vibrate: true
@@ -523,36 +585,85 @@
       const modal = document.getElementById('settings-modal');
       const btnCloseModal = document.getElementById('btn-close-modal');
       const presetsGrid = document.getElementById('presets-grid');
+      const chkAsymmetric = document.getElementById('chk-asymmetric');
+      const p1TimeLabel = document.getElementById('p1-time-label');
+      const p2CustomBlock = document.getElementById('p2-custom-block');
       const inputMin = document.getElementById('input-min');
       const inputSec = document.getElementById('input-sec');
       const inputInc = document.getElementById('input-inc');
+      const inputMin2 = document.getElementById('input-min-2');
+      const inputSec2 = document.getElementById('input-sec-2');
+      const inputInc2 = document.getElementById('input-inc-2');
+      const btnTestP1 = document.getElementById('btn-test-p1');
+      const btnTestP2 = document.getElementById('btn-test-p2');
       const chkRotate = document.getElementById('chk-rotate');
       const chkVibrate = document.getElementById('chk-vibrate');
       const btnApply = document.getElementById('btn-apply');
 
       // Audio sintetizado con Web Audio API (sin archivos externos)
       let audioCtx = null;
-      function playTone(freq, durationMs, type) {
-        if (!config.sound) return;
+
+      function ensureAudio() {
         try {
           if (!audioCtx) {
             const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-            if (!AudioContextClass) return;
+            if (!AudioContextClass) return null;
             audioCtx = new AudioContextClass();
           }
           if (audioCtx.state === 'suspended') {
             audioCtx.resume();
           }
-          const osc = audioCtx.createOscillator();
-          const gain = audioCtx.createGain();
-          osc.type = type || 'sine';
-          osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
-          gain.gain.setValueAtTime(0.14, audioCtx.currentTime);
-          gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + durationMs / 1000);
-          osc.connect(gain);
-          gain.connect(audioCtx.destination);
-          osc.start();
-          osc.stop(audioCtx.currentTime + durationMs / 1000);
+          return audioCtx;
+        } catch (_) {
+          return null;
+        }
+      }
+
+      function scheduleNote(ctx, freq, startOffset, durationSec, type, volume) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        const start = ctx.currentTime + startOffset;
+        osc.type = type || 'sine';
+        osc.frequency.setValueAtTime(freq, start);
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.linearRampToValueAtTime(volume || 0.16, start + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + durationSec);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + durationSec + 0.02);
+      }
+
+      function playTone(freq, durationMs, type) {
+        if (!config.sound) return;
+        const ctx = ensureAudio();
+        if (!ctx) return;
+        try {
+          scheduleNote(ctx, freq, 0, durationMs / 1000, type || 'sine', 0.14);
+        } catch (_) {}
+      }
+
+      // Alarma diferenciada cuando el tiempo llega a 0
+      function playTimeoutSound(playerIndex, forcePlay) {
+        if (!config.sound && !forcePlay) return;
+        const ctx = ensureAudio();
+        if (!ctx) return;
+        try {
+          if (playerIndex === 0) {
+            // Jugador 1 (arriba): sirena aguda descendente (3 tonos x 2)
+            scheduleNote(ctx, 880, 0.00, 0.16, 'square', 0.18);
+            scheduleNote(ctx, 660, 0.18, 0.16, 'square', 0.18);
+            scheduleNote(ctx, 440, 0.36, 0.24, 'square', 0.20);
+            scheduleNote(ctx, 880, 0.68, 0.16, 'square', 0.18);
+            scheduleNote(ctx, 660, 0.86, 0.16, 'square', 0.18);
+            scheduleNote(ctx, 440, 1.04, 0.30, 'square', 0.20);
+          } else {
+            // Jugador 2 (abajo): zumbador grave pulsante (doble pulso grave)
+            scheduleNote(ctx, 260, 0.00, 0.22, 'sawtooth', 0.22);
+            scheduleNote(ctx, 195, 0.24, 0.26, 'sawtooth', 0.24);
+            scheduleNote(ctx, 260, 0.58, 0.22, 'sawtooth', 0.22);
+            scheduleNote(ctx, 165, 0.82, 0.42, 'sawtooth', 0.25);
+          }
         } catch (_) {}
       }
 
@@ -587,11 +698,22 @@
         return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
       }
 
+      function formatShortConfig(min, sec, inc) {
+        const base = sec > 0 ? `${min}:${String(sec).padStart(2, '0')}` : `${min}`;
+        return `${base}+${inc}`;
+      }
+
       function updateBadge() {
-        const base = config.seconds > 0
-          ? `${config.minutes}:${String(config.seconds).padStart(2, '0')}`
-          : `${config.minutes}`;
-        presetBadge.textContent = `${base} + ${config.increment}`;
+        if (config.asymmetric) {
+          const p1 = formatShortConfig(config.minutes, config.seconds, config.increment);
+          const p2 = formatShortConfig(config.p2Minutes, config.p2Seconds, config.p2Increment);
+          presetBadge.textContent = `${p1} / ${p2}`;
+        } else {
+          const base = config.seconds > 0
+            ? `${config.minutes}:${String(config.seconds).padStart(2, '0')}`
+            : `${config.minutes}`;
+          presetBadge.textContent = `${base} + ${config.increment}`;
+        }
       }
 
       function updateSoundIcon() {
@@ -660,8 +782,8 @@
             state.times[p] = 0;
             state.flaggedPlayer = p;
             stopLoop();
-            playTone(220, 450, 'sawtooth');
-            vibrate([120, 60, 120]);
+            playTimeoutSound(p);
+            vibrate(p === 0 ? [120, 60, 120, 60, 200] : [250, 80, 250]);
             render();
             return;
           }
@@ -680,8 +802,11 @@
 
       function resetGame() {
         stopLoop();
-        const initialMs = Math.max(1000, (config.minutes * 60 + config.seconds) * 1000);
-        state.times = [initialMs, initialMs];
+        const p1Ms = Math.max(1000, (config.minutes * 60 + config.seconds) * 1000);
+        const p2Ms = config.asymmetric
+          ? Math.max(1000, (config.p2Minutes * 60 + config.p2Seconds) * 1000)
+          : p1Ms;
+        state.times = [p1Ms, p2Ms];
         state.moves = [0, 0];
         state.activePlayer = null;
         state.paused = false;
@@ -692,6 +817,7 @@
       }
 
       function handlePadPress(playerIndex) {
+        ensureAudio();
         if (state.flaggedPlayer !== null) return;
 
         // Si el juego no ha empezado, pulsar un jugador inicia el reloj del rival
@@ -710,7 +836,8 @@
 
         // Solo el jugador con turno activo puede pasar el turno
         if (state.activePlayer === playerIndex) {
-          state.times[playerIndex] += config.increment * 1000;
+          const inc = (playerIndex === 1 && config.asymmetric) ? config.p2Increment : config.increment;
+          state.times[playerIndex] += inc * 1000;
           state.moves[playerIndex] += 1;
           state.activePlayer = playerIndex === 0 ? 1 : 0;
           state.lastTick = performance.now();
@@ -753,6 +880,25 @@
         if (config.sound) playTone(660, 40, 'sine');
       });
 
+      btnTestP1.addEventListener('click', () => {
+        playTimeoutSound(0, true);
+      });
+
+      btnTestP2.addEventListener('click', () => {
+        playTimeoutSound(1, true);
+      });
+
+      function syncAsymmetricUI() {
+        const isAsym = chkAsymmetric.checked;
+        p1TimeLabel.style.display = isAsym ? 'block' : 'none';
+        p2CustomBlock.style.display = isAsym ? 'block' : 'none';
+      }
+
+      chkAsymmetric.addEventListener('change', () => {
+        syncAsymmetricUI();
+        renderPresets();
+      });
+
       // Modal de configuración
       function renderPresets() {
         presetsGrid.innerHTML = '';
@@ -761,15 +907,21 @@
           btn.type = 'button';
           btn.className = 'preset-btn';
           const isSelected =
+            !chkAsymmetric.checked &&
             Number(inputMin.value) === p.min &&
             Number(inputSec.value) === p.sec &&
             Number(inputInc.value) === p.inc;
           if (isSelected) btn.classList.add('selected');
           btn.innerHTML = `${p.label}<span>${p.name}</span>`;
           btn.addEventListener('click', () => {
+            chkAsymmetric.checked = false;
+            syncAsymmetricUI();
             inputMin.value = p.min;
             inputSec.value = p.sec;
             inputInc.value = p.inc;
+            inputMin2.value = p.min;
+            inputSec2.value = p.sec;
+            inputInc2.value = p.inc;
             renderPresets();
           });
           presetsGrid.appendChild(btn);
@@ -782,11 +934,16 @@
           stopLoop();
           render();
         }
+        chkAsymmetric.checked = Boolean(config.asymmetric);
         inputMin.value = config.minutes;
         inputSec.value = config.seconds;
         inputInc.value = config.increment;
+        inputMin2.value = config.p2Minutes;
+        inputSec2.value = config.p2Seconds;
+        inputInc2.value = config.p2Increment;
         chkRotate.checked = config.rotateTop;
         chkVibrate.checked = config.vibrate;
+        syncAsymmetricUI();
         renderPresets();
         modal.classList.add('open');
       }
@@ -801,7 +958,7 @@
         if (e.target === modal) closeModal();
       });
 
-      [inputMin, inputSec, inputInc].forEach((el) => {
+      [inputMin, inputSec, inputInc, inputMin2, inputSec2, inputInc2].forEach((el) => {
         el.addEventListener('input', renderPresets);
       });
 
@@ -810,9 +967,17 @@
         const sec = Math.max(0, Math.min(59, parseInt(inputSec.value, 10) || 0));
         const inc = Math.max(0, Math.min(60, parseInt(inputInc.value, 10) || 0));
 
+        const min2 = Math.max(0, Math.min(180, parseInt(inputMin2.value, 10) || 0));
+        const sec2 = Math.max(0, Math.min(59, parseInt(inputSec2.value, 10) || 0));
+        const inc2 = Math.max(0, Math.min(60, parseInt(inputInc2.value, 10) || 0));
+
+        config.asymmetric = chkAsymmetric.checked;
         config.minutes = min === 0 && sec === 0 ? 1 : min;
         config.seconds = sec;
         config.increment = inc;
+        config.p2Minutes = config.asymmetric ? (min2 === 0 && sec2 === 0 ? 1 : min2) : config.minutes;
+        config.p2Seconds = config.asymmetric ? sec2 : config.seconds;
+        config.p2Increment = config.asymmetric ? inc2 : config.increment;
         config.rotateTop = chkRotate.checked;
         config.vibrate = chkVibrate.checked;
         saveConfig();
